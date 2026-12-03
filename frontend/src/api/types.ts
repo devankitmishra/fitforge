@@ -95,6 +95,14 @@ export type FoodLog = Macros & {
   is_social_event: boolean
   note: string | null
 }
+export type FoodEstimate = Macros & {
+  name: string
+  grams: number
+  kcal_low: number
+  kcal_high: number
+  notes: string
+  disclaimer: string
+}
 export type Diary = {
   day: string
   meals: { meal: string; entries: FoodLog[]; totals: Macros }[]

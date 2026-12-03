@@ -9,6 +9,7 @@ from app.domains.nutrition.models import Recipe
 from app.domains.nutrition.schemas import (
     CustomFoodIn,
     DiaryOut,
+    EstimatedFoodLogIn,
     FoodLogOut,
     FoodOut,
     LogIn,
@@ -57,6 +58,11 @@ async def diary(day: date, user: OnboardedUser, db: DB):
 @router.post("/diary", response_model=list[FoodLogOut], status_code=201)
 async def log_food(body: LogIn, user: OnboardedUser, db: DB):
     return await service.log_food(db, user.id, body)
+
+
+@router.post("/diary/estimated", response_model=FoodLogOut, status_code=201)
+async def log_estimated_food(body: EstimatedFoodLogIn, user: OnboardedUser, db: DB):
+    return await service.log_estimated_food(db, user.id, body)
 
 
 @router.patch("/diary/entries/{log_id}", response_model=FoodLogOut)

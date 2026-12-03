@@ -8,7 +8,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api, errorMessage } from '../../api/client'
-import type { DraftItem, Food, FoodImageDraft, Recipe } from '../../api/types'
+import type { DraftItem, Food, FoodEstimate, FoodImageDraft, Recipe } from '../../api/types'
 import { useToast } from '../../components/Toast'
 import { EmptyState, EstimateBadge } from '../../components/ui'
 import { MEALS, n0, titleCase } from '../../format'
@@ -30,6 +30,7 @@ export default function AddFoodDialog({ open, onClose, day, defaultMeal }: { ope
         </TextField>
         <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable">
           <Tab label="Search" />
+          <Tab label="AI estimate" />
           <Tab label="Photo" />
           <Tab label="Saved & recipes" />
           <Tab label="Barcode" />
@@ -37,9 +38,10 @@ export default function AddFoodDialog({ open, onClose, day, defaultMeal }: { ope
       </Box>
       <Divider />
       {tab === 0 && <ManualTab day={day} meal={meal} onDone={onClose} />}
-      {tab === 1 && <PhotoTab day={day} meal={meal} onDone={onClose} />}
-      {tab === 2 && <SavedTab day={day} meal={meal} onDone={onClose} />}
-      {tab === 3 && <BarcodeTab day={day} meal={meal} onDone={onClose} />}
+      {tab === 1 && <EstimateTab day={day} meal={meal} onDone={onClose} />}
+      {tab === 2 && <PhotoTab day={day} meal={meal} onDone={onClose} />}
+      {tab === 3 && <SavedTab day={day} meal={meal} onDone={onClose} />}
+      {tab === 4 && <BarcodeTab day={day} meal={meal} onDone={onClose} />}
     </Dialog>
   )
 }
@@ -121,6 +123,86 @@ function ManualTab({ day, meal, onDone }: { day: string; meal: string; onDone: (
   )
 }
 
+function EstimateTab({ day, meal, onDone }: { day: string; meal: string; onDone: () => void }) {
+  const [name, setName] = useState('')
+  const [preparation, setPreparation] = useState('')
+  const [grams, setGrams] = useState('100')
+  const [social, setSocial] = useState(false)
+  const [draft, setDraft] = useState<FoodEstimate | null>(null)
+  const toast = useToast()
+  const invalidate = useInvalidateDiary()
+  const estimate = useMutation({
+    mutationFn: async () => (await api.post<FoodEstimate>('/ai/food-estimate', {
+      name, preparation, grams: Number(grams),
+    })).data,
+    onSuccess: setDraft,
+  })
+  const save = useMutation({
+    mutationFn: (estimated: FoodEstimate) => api.post('/diary/estimated', {
+      ...estimated, logged_on: day, meal, is_social_event: social,
+    }),
+    onSuccess: () => { invalidate(); toast('Added AI estimate to your diary'); onDone() },
+  })
+
+  return (
+    <>
+      <DialogContent>
+        <Stack spacing={2}>
+          {!draft ? (
+            <>
+              <Alert severity="info">
+                Use this for foods that aren’t in the catalogue. AI will estimate nutrition for the portion; review it before adding.
+              </Alert>
+              <TextField label="Food item" value={name} onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. homemade poha, restaurant biryani" slotProps={{ htmlInput: { maxLength: 160 } }} />
+              <TextField label="Preparation details (optional)" value={preparation} onChange={(e) => setPreparation(e.target.value)}
+                placeholder="e.g. cooked with vegetables and 1 tsp oil" multiline minRows={2} slotProps={{ htmlInput: { maxLength: 300 } }} />
+              <TextField label="Portion (grams)" type="number" value={grams} onChange={(e) => setGrams(e.target.value)}
+                slotProps={{ htmlInput: { min: 1, max: 5000, step: 1 } }} />
+              <FormControlLabel control={<Checkbox checked={social} onChange={(e) => setSocial(e.target.checked)} />}
+                label="Social event / special meal (shown in your weekly budget)" />
+              {estimate.isError && <Alert severity="error">{errorMessage(estimate.error)}</Alert>}
+            </>
+          ) : (
+            <>
+              <Alert severity="warning" icon={<EstimateBadge title="AI-generated nutrition estimate; it may be substantially inaccurate." />}>
+                {draft.disclaimer}
+              </Alert>
+              <Box>
+                <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{draft.name} · {n0(draft.grams)} g</Typography>
+                <Typography variant="h6">{n0(draft.kcal)} kcal</Typography>
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                  Likely range: {n0(draft.kcal_low)}–{n0(draft.kcal_high)} kcal
+                </Typography>
+                <Typography variant="body2" sx={{ color: 'text.secondary', mt: 1 }}>
+                  Protein {n0(draft.protein)} g · Carbs {n0(draft.carbs)} g · Fat {n0(draft.fat)} g · Fibre {n0(draft.fiber)} g
+                </Typography>
+                {draft.notes && <Typography variant="body2" sx={{ mt: 1 }}>{draft.notes}</Typography>}
+              </Box>
+              <Alert severity="info">This is saved as an estimated diary entry, not as a verified catalogue food.</Alert>
+              {save.isError && <Alert severity="error">{errorMessage(save.error)}</Alert>}
+            </>
+          )}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        {!draft ? (
+          <>
+            <Button onClick={onDone}>Cancel</Button>
+            <Button variant="contained" disabled={name.trim().length < 2 || !(Number(grams) > 0) || Number(grams) > 5000}
+              loading={estimate.isPending} onClick={() => estimate.mutate()}>Estimate</Button>
+          </>
+        ) : (
+          <>
+            <Button onClick={() => { setDraft(null); save.reset() }}>Edit details</Button>
+            <Button variant="contained" loading={save.isPending} onClick={() => save.mutate(draft)}>Add to diary</Button>
+          </>
+        )}
+      </DialogActions>
+    </>
+  )
+}
+
 function PhotoTab({ day, meal, onDone }: { day: string; meal: string; onDone: () => void }) {
   const [file, setFile] = useState<File | null>(null)
   const [known, setKnown] = useState<Entry[]>([])
@@ -191,7 +273,7 @@ function PhotoTab({ day, meal, onDone }: { day: string; meal: string; onDone: ()
               </Box>
             ))}
             {meta && meta.unmatched.length > 0 && (
-              <Alert severity="info">Couldn't match: {meta.unmatched.join(', ')}. Add them from the Search tab.</Alert>
+              <Alert severity="info">Couldn't match: {meta.unmatched.join(', ')}. Use the AI estimate tab to estimate an unmatched item by name and portion.</Alert>
             )}
             <Typography sx={{ fontWeight: 600 }}>Total to save: about {n0(total)} kcal</Typography>
             {confirm.isError && <Alert severity="error">{errorMessage(confirm.error)}</Alert>}

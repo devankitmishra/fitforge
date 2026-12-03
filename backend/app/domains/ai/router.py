@@ -7,7 +7,7 @@ from sqlalchemy import delete, select
 
 from app.core.deps import DB, OnboardedUser
 from app.core.errors import AppError
-from app.domains.ai import coach, food_vision
+from app.domains.ai import coach, food_estimate, food_vision
 from app.domains.ai.jobs import get_job, job_out
 from app.domains.ai.models import CoachMessage
 from app.domains.nutrition.models import FoodLog
@@ -48,6 +48,11 @@ async def analyze_food_image(
     except (json.JSONDecodeError, ValidationError) as e:
         raise AppError("known_items must be a JSON list of {food_id, quantity, unit}", "invalid_input", 422) from e
     return await food_vision.analyze(db, user.id, await image.read(), known)
+
+
+@router.post("/food-estimate", response_model=food_estimate.FoodEstimateResponse)
+async def estimate_food(body: food_estimate.FoodEstimateRequest, user: OnboardedUser, db: DB):
+    return await food_estimate.estimate_food(db, user.id, body)
 
 
 @router.post("/food-image/confirm", response_model=list[FoodLogOut], status_code=201)

@@ -12,6 +12,7 @@ from app.data.foods import FOODS
 from app.domains.nutrition.models import Food, FoodLog, Recipe, RecipeItem
 from app.domains.nutrition.schemas import (
     CustomFoodIn,
+    EstimatedFoodLogIn,
     LogEntryIn,
     LogIn,
     LogUpdate,
@@ -201,6 +202,33 @@ async def log_food(db: AsyncSession, user_id: int, data: LogIn, method: str = "m
     return logs
 
 
+async def log_estimated_food(db: AsyncSession, user_id: int, data: EstimatedFoodLogIn) -> FoodLog:
+    entry = FoodLog(
+        user_id=user_id,
+        logged_on=data.logged_on,
+        meal=data.meal,
+        food_id=None,
+        name=data.name,
+        quantity=data.grams,
+        unit="g",
+        grams=data.grams,
+        kcal=data.kcal,
+        kcal_low=data.kcal_low,
+        kcal_high=data.kcal_high,
+        protein=data.protein,
+        carbs=data.carbs,
+        fat=data.fat,
+        fiber=data.fiber,
+        method="ai_estimate",
+        is_estimate=True,
+        is_social_event=data.is_social_event,
+    )
+    db.add(entry)
+    await db.commit()
+    await db.refresh(entry)
+    return entry
+
+
 async def get_log(db: AsyncSession, user_id: int, log_id: int) -> FoodLog:
     entry = await db.scalar(select(FoodLog).where(FoodLog.id == log_id, FoodLog.user_id == user_id))
     if entry is None:
@@ -214,15 +242,28 @@ async def update_log(db: AsyncSession, user_id: int, log_id: int, data: LogUpdat
         entry.meal = data.meal
     if data.quantity or data.unit:
         if entry.food_id is None:
-            raise AppError("This entry has no linked food, so its quantity can't be recalculated", "not_recalculable", 422)
-        food = await get_food(db, user_id, entry.food_id)
-        qty, unit = data.quantity or entry.quantity, data.unit or entry.unit
-        grams = to_grams(food, qty, unit)
-        entry.quantity, entry.unit, entry.grams = qty, unit, grams
-        for k, v in macros_for(food, grams).items():
-            setattr(entry, k, v)
-        entry.kcal_low = entry.kcal_high = None
-        entry.is_estimate = False
+            if entry.method != "ai_estimate":
+                raise AppError("This entry has no linked food, so its quantity can't be recalculated", "not_recalculable", 422)
+            if data.unit and data.unit.strip().lower() not in ("g", "gram", "grams"):
+                raise AppError("AI-estimated entries can only be adjusted in grams", "invalid_unit", 422)
+            qty = data.quantity or entry.quantity
+            factor = qty / entry.grams
+            entry.quantity, entry.unit, entry.grams = qty, "g", qty
+            for nutrient in NUTRIENTS:
+                setattr(entry, nutrient, round(getattr(entry, nutrient) * factor, 1))
+            if entry.kcal_low is not None:
+                entry.kcal_low = round(entry.kcal_low * factor, 1)
+            if entry.kcal_high is not None:
+                entry.kcal_high = round(entry.kcal_high * factor, 1)
+        else:
+            food = await get_food(db, user_id, entry.food_id)
+            qty, unit = data.quantity or entry.quantity, data.unit or entry.unit
+            grams = to_grams(food, qty, unit)
+            entry.quantity, entry.unit, entry.grams = qty, unit, grams
+            for k, v in macros_for(food, grams).items():
+                setattr(entry, k, v)
+            entry.kcal_low = entry.kcal_high = None
+            entry.is_estimate = False
     await db.commit()
     await db.refresh(entry)
     return entry

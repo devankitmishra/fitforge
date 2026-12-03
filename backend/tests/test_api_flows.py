@@ -61,6 +61,20 @@ async def test_food_logging_and_diary(client, user):
     assert diary["remaining"]["kcal"] == round(diary["targets"]["kcal"] - diary["totals"]["kcal"], 1)
     bad = await client.post("/api/diary", headers=h, json={"logged_on": str(TODAY), "meal": "lunch", "entries": [{"food_id": oats["id"], "quantity": 1, "unit": "katori"}]})
     assert bad.status_code == 422 and bad.json()["error"]["code"] == "invalid_unit"
+    estimated = await client.post("/api/diary/estimated", headers=h, json={
+        "logged_on": str(TODAY), "meal": "snack", "name": "Homemade poha", "grams": 120,
+        "kcal": 330, "kcal_low": 250, "kcal_high": 420, "protein": 12, "carbs": 40, "fat": 8, "fiber": 4,
+    })
+    assert estimated.status_code == 201, estimated.text
+    entry = estimated.json()
+    assert entry["food_id"] is None and entry["method"] == "ai_estimate" and entry["is_estimate"]
+    assert entry["kcal_low"] == 250 and entry["kcal_high"] == 420
+    adjusted = await client.patch(f"/api/diary/entries/{entry['id']}", headers=h, json={"quantity": 240})
+    assert adjusted.status_code == 200
+    assert adjusted.json()["kcal"] == 660 and adjusted.json()["kcal_low"] == 500
+    assert adjusted.json()["is_estimate"]
+    invalid_unit = await client.patch(f"/api/diary/entries/{entry['id']}", headers=h, json={"unit": "ml"})
+    assert invalid_unit.status_code == 422 and invalid_unit.json()["error"]["code"] == "invalid_unit"
 
 
 async def test_data_isolation_between_users(client, user):

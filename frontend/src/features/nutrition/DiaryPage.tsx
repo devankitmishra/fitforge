@@ -32,7 +32,7 @@ export default function DiaryPage() {
 
   return (
     <>
-      <PageHeader title="Food diary" subtitle="Log meals by search, photo, saved meal or barcode."
+      <PageHeader title="Food diary" subtitle="Log meals by search, AI estimate, photo, saved meal or barcode."
         action={<Stack direction="row" sx={{ gap: 1 }}>
           <Button variant="outlined" startIcon={<MenuBookOutlinedIcon />} onClick={() => setRecipeOpen(true)}>New recipe</Button>
           <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAdding('breakfast')}>Add food</Button>
@@ -61,7 +61,7 @@ export default function DiaryPage() {
                       {g.entries.map((e) => (
                         <ListItem key={e.id} divider secondaryAction={
                           <Stack direction="row">
-                            {e.food_id && <Tooltip title="Edit quantity"><IconButton size="small" onClick={() => setEditing(e)}><EditOutlinedIcon fontSize="small" /></IconButton></Tooltip>}
+                            {(e.food_id || e.method === 'ai_estimate') && <Tooltip title="Edit quantity"><IconButton size="small" onClick={() => setEditing(e)}><EditOutlinedIcon fontSize="small" /></IconButton></Tooltip>}
                             <Tooltip title="Delete"><IconButton size="small" onClick={() => del.mutate(e.id)}><DeleteOutlineIcon fontSize="small" /></IconButton></Tooltip>
                           </Stack>
                         } sx={{ pr: 10 }}>
@@ -69,11 +69,11 @@ export default function DiaryPage() {
                             slotProps={{ primary: { component: 'div' } }}
                             primary={<Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
                               <span>{e.name}</span>
-                              {e.is_estimate && <EstimateBadge title={`Photo estimate: ${n0(e.kcal_low)}–${n0(e.kcal_high)} kcal`} />}
+                              {e.is_estimate && <EstimateBadge title={`${e.method === 'ai_estimate' ? 'AI' : 'Photo'} estimate: ${n0(e.kcal_low)}–${n0(e.kcal_high)} kcal`} />}
                               {e.method !== 'manual' && <Chip size="small" variant="outlined" label={e.method} sx={{ height: 20 }} />}
                               {e.is_social_event && <Chip size="small" color="secondary" label="event" sx={{ height: 20 }} />}
                             </Stack>}
-                            secondary={`${e.quantity} ${e.unit}${e.unit !== 'g' ? ` (${n0(e.grams)} g)` : ''} · ${n0(e.kcal)} kcal${e.is_estimate && e.kcal_low ? ` (range ${n0(e.kcal_low)}–${n0(e.kcal_high)})` : ''} · P ${n0(e.protein)} g`}
+                            secondary={`${e.quantity} ${e.unit}${e.unit !== 'g' ? ` (${n0(e.grams)} g)` : ''} · ${n0(e.kcal)} kcal${e.is_estimate && e.kcal_low !== null ? ` (range ${n0(e.kcal_low)}–${n0(e.kcal_high)} kcal)` : ''} · P ${n0(e.protein)} g`}
                           />
                         </ListItem>
                       ))}
@@ -96,7 +96,7 @@ export default function DiaryPage() {
                 <MacroBar label="Fat" value={q.data.totals.fat} target={q.data.targets.fat} color={chartColors.fat} />
                 <MacroBar label="Fibre" value={q.data.totals.fiber} target={q.data.targets.fiber} color={chartColors.kcal} overIsBad={false} />
               </Stack>
-              {q.data.has_estimates && <Alert severity="info" sx={{ mt: 2 }}>Some entries are photo estimates, so today's total is approximate.</Alert>}
+              {q.data.has_estimates && <Alert severity="info" sx={{ mt: 2 }}>Some entries are estimates, so today's total is approximate.</Alert>}
             </SectionCard>
           </Box>
         </Box>
@@ -124,7 +124,11 @@ function EditEntryDialog({ entry, onClose }: { entry: FoodLog; onClose: () => vo
       <DialogTitle>Edit {entry.name}</DialogTitle>
       <DialogContent>
         <TextField sx={{ mt: 1 }} label={`Quantity (${entry.unit})`} type="number" value={qty} onChange={(e) => setQty(e.target.value)} />
-        {entry.is_estimate && <Alert severity="info" sx={{ mt: 2 }}>Saving an exact quantity turns this photo estimate into a measured entry.</Alert>}
+        {entry.is_estimate && <Alert severity="info" sx={{ mt: 2 }}>
+          {entry.method === 'ai_estimate'
+            ? 'Changing grams scales the existing AI nutrition estimate; the nutrition values remain approximate.'
+            : 'Saving an exact quantity turns this photo estimate into a measured entry.'}
+        </Alert>}
         {m.isError && <Alert severity="error" sx={{ mt: 2 }}>{errorMessage(m.error)}</Alert>}
       </DialogContent>
       <DialogActions><Button onClick={onClose}>Cancel</Button><Button variant="contained" disabled={!(Number(qty) > 0)} loading={m.isPending} onClick={() => m.mutate()}>Save</Button></DialogActions>

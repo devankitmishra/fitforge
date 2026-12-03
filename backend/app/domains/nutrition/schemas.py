@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Meal = Literal["breakfast", "lunch", "dinner", "snack"]
 
@@ -56,6 +56,37 @@ class LogIn(BaseModel):
     entries: list[LogEntryIn] = Field(min_length=1, max_length=30)
     is_social_event: bool = False
     note: str | None = Field(default=None, max_length=300)
+
+
+class EstimatedFoodLogIn(BaseModel):
+    logged_on: date
+    meal: Meal
+    name: str = Field(min_length=2, max_length=160)
+    grams: float = Field(gt=0, le=5000, allow_inf_nan=False)
+    kcal: float = Field(ge=0, le=50000, allow_inf_nan=False)
+    kcal_low: float = Field(ge=0, le=50000, allow_inf_nan=False)
+    kcal_high: float = Field(ge=0, le=50000, allow_inf_nan=False)
+    protein: float = Field(ge=0, le=5000, allow_inf_nan=False)
+    carbs: float = Field(ge=0, le=5000, allow_inf_nan=False)
+    fat: float = Field(ge=0, le=5000, allow_inf_nan=False)
+    fiber: float = Field(ge=0, le=5000, allow_inf_nan=False)
+    is_social_event: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 2:
+            raise ValueError("Enter a food name")
+        return value
+
+    @model_validator(mode="after")
+    def validate_estimate(self) -> "EstimatedFoodLogIn":
+        if not self.kcal_low <= self.kcal <= self.kcal_high:
+            raise ValueError("The estimated calories must be inside the calorie range")
+        if self.protein + self.carbs + self.fat > self.grams * 1.05:
+            raise ValueError("Estimated macros cannot exceed the food weight")
+        return self
 
 
 class LogUpdate(BaseModel):
